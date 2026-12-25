@@ -138,8 +138,11 @@ export default function AsciiRevealPage({ recipient = 'Chaitharaa', onBack }) {
       portraitCtx.fillRect(pw * 0.8, ph * 0.82, pw * 0.2, ph * 0.18);
       portraitCtx.globalCompositeOperation = 'source-over';
 
-      // Sample luminance map matching rendered portrait coordinates for crisp live ASCII waves
-      pCols = Math.min(128, Math.max(76, Math.round(pw / 7)));
+      // Sample luminance map matching rendered portrait coordinates for crisp 60fps ASCII waves
+      const isMobile = vw < 640;
+      pCols = isMobile
+        ? Math.min(68, Math.max(52, Math.round(pw / 6)))
+        : Math.min(128, Math.max(76, Math.round(pw / 7)));
       pRows = Math.round(pCols * (ph / pw) * 0.82);
       const off = document.createElement('canvas');
       off.width = pCols;
@@ -164,15 +167,18 @@ export default function AsciiRevealPage({ recipient = 'Chaitharaa', onBack }) {
     function resize() {
       vw = window.innerWidth;
       vh = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const isMobile = vw < 640;
+      dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
       canvas.width = Math.floor(vw * dpr);
       canvas.height = Math.floor(vh * dpr);
       canvas.style.width = `${vw}px`;
       canvas.style.height = `${vh}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      glowCanvas.width = Math.max(1, Math.floor(vw * 0.36));
-      glowCanvas.height = Math.max(1, Math.floor(vh * 0.36));
+      // Lower-res glow buffer enables buttery software-free bilinear bloom on mobile GPUs
+      const glowScale = isMobile ? 0.24 : 0.36;
+      glowCanvas.width = Math.max(1, Math.floor(vw * glowScale));
+      glowCanvas.height = Math.max(1, Math.floor(vh * glowScale));
 
       buildAmbientField();
       prepareScaledPortrait();
@@ -339,18 +345,24 @@ export default function AsciiRevealPage({ recipient = 'Chaitharaa', onBack }) {
         }
       }
 
-      // 4. Soft silver-white phosphor bloom pass across full screen (matches video glow!)
+      // 4. Silky phosphor bloom pass — uses zero-cost bilinear downscale on mobile (no CPU blur stutter!)
       if (!prefersReduced) {
+        const isMobile = vw < 640;
         const gw = glowCanvas.width;
         const gh = glowCanvas.height;
         glowCtx.clearRect(0, 0, gw, gh);
-        glowCtx.filter = 'blur(5px)';
-        glowCtx.drawImage(canvas, 0, 0, gw, gh);
-        glowCtx.filter = 'none';
+        if (isMobile) {
+          glowCtx.drawImage(canvas, 0, 0, gw, gh);
+        } else {
+          glowCtx.filter = 'blur(5px)';
+          glowCtx.drawImage(canvas, 0, 0, gw, gh);
+          glowCtx.filter = 'none';
+        }
 
         ctx.save();
+        ctx.imageSmoothingEnabled = true;
         ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = 0.34;
+        ctx.globalAlpha = isMobile ? 0.26 : 0.34;
         ctx.drawImage(glowCanvas, 0, 0, vw, vh);
         ctx.restore();
       }
@@ -358,10 +370,15 @@ export default function AsciiRevealPage({ recipient = 'Chaitharaa', onBack }) {
       rafId = window.requestAnimationFrame(drawFrame);
     }
 
+    const handlePointerDownLocal = (e) => {
+      if (e.pointerType === 'touch') navigator.vibrate?.(8);
+    };
+    canvas.addEventListener('pointerdown', handlePointerDownLocal, { passive: true });
     rafId = window.requestAnimationFrame(drawFrame);
 
     return () => {
       window.removeEventListener('resize', resize);
+      canvas.removeEventListener('pointerdown', handlePointerDownLocal);
       window.cancelAnimationFrame(rafId);
     };
   }, []);

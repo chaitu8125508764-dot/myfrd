@@ -51,8 +51,17 @@ export default function App() {
       : 'You Are My Friend 💖';
   }, [giftData.to]);
 
-  // Cursor eye-tracking & gentle mouse heart trail
+  // Throttled rAF cursor eye-tracking & gentle desktop heart trail (zero wasted mobile re-renders!)
   useEffect(() => {
+    let rafPupil = 0;
+    let pendingX = 0;
+    let pendingY = 0;
+
+    const flushPupil = () => {
+      rafPupil = 0;
+      setPupilOffset({ x: pendingX * 4.2, y: pendingY * 4.2 });
+    };
+
     const onPointerMove = (e) => {
       const w = window.innerWidth || 1;
       const h = window.innerHeight || 1;
@@ -60,24 +69,31 @@ export default function App() {
       const normY = Math.max(-1, Math.min(1, (e.clientY / h - 0.5) * 2));
       pointerRef.current.normX = normX;
       pointerRef.current.normY = normY;
-      setPupilOffset({ x: normX * 4.2, y: normY * 4.2 });
 
-      const now = performance.now();
-      if (e.pointerType === 'mouse' && now - pointerRef.current.lastTrailAt > 95) {
-        pointerRef.current.lastTrailAt = now;
-        canvasRef.current?.trail(e.clientX, e.clientY);
+      if (e.pointerType === 'mouse') {
+        pendingX = normX;
+        pendingY = normY;
+        if (!rafPupil) {
+          rafPupil = window.requestAnimationFrame(flushPupil);
+        }
+        const now = performance.now();
+        if (now - pointerRef.current.lastTrailAt > 95) {
+          pointerRef.current.lastTrailAt = now;
+          canvasRef.current?.trail(e.clientX, e.clientY);
+        }
       }
     };
 
     const onPointerDown = (e) => {
       if (e.target.closest('button, input, textarea, .modal-card')) return;
-      canvasRef.current?.burst(e.clientX, e.clientY, 8, 0.75, false);
+      canvasRef.current?.burst(e.clientX, e.clientY, e.pointerType === 'touch' ? 6 : 8, 0.75, false);
     };
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     document.addEventListener('pointerdown', onPointerDown, { passive: true });
 
     return () => {
+      if (rafPupil) window.cancelAnimationFrame(rafPupil);
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerdown', onPointerDown);
     };
@@ -165,6 +181,7 @@ export default function App() {
   const triggerCelebration = useCallback(
     (originX, originY) => {
       if (isCelebrating) return;
+      navigator.vibrate?.(16);
       setIsCelebrating(true);
       setNoPos(null);
       setMood('celebrate');
@@ -196,6 +213,7 @@ export default function App() {
     const cy = rect.top + rect.height / 2;
 
     sfx.boop(soundEnabled);
+    navigator.vibrate?.(10);
 
     const nextCount = noCount + 1;
     const step = NO_STEPS[(nextCount - 1) % NO_STEPS.length];
@@ -225,6 +243,7 @@ export default function App() {
   };
 
   const handleAccept = (e) => {
+    navigator.vibrate?.([14, 40, 20]);
     setIsAccepted(true);
     sfx.celebrate(soundEnabled);
     const rect = e.currentTarget.getBoundingClientRect();
@@ -305,8 +324,12 @@ export default function App() {
       </div>
       <div className="bg-vignette" aria-hidden="true" />
 
-      {/* 60fps Floating Pink Hearts Canvas */}
-      <HeartsCanvas ref={canvasRef} pointerRef={pointerRef} />
+      {/* 60fps Floating Pink Hearts Canvas (auto-pauses behind full-screen overlays) */}
+      <HeartsCanvas
+        ref={canvasRef}
+        pointerRef={pointerRef}
+        paused={showAsciiPage || showGiftIntro}
+      />
 
       {/* Top Controls */}
       <header className="top-controls">

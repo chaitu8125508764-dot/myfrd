@@ -33,10 +33,15 @@ function drawSparkle(ctx, size) {
   ctx.closePath();
 }
 
-const HeartsCanvas = forwardRef(function HeartsCanvas({ pointerRef }, ref) {
+const HeartsCanvas = forwardRef(function HeartsCanvas({ pointerRef, paused = false }, ref) {
   const canvasRef = useRef(null);
   const particlesRef = useRef([]);
+  const pausedRef = useRef(paused);
   const reducedMotionRef = useRef(false);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
 
   useImperativeHandle(ref, () => ({
     burst(x, y, count = 12, speedScale = 1, celebratory = false) {
@@ -117,14 +122,17 @@ const HeartsCanvas = forwardRef(function HeartsCanvas({ pointerRef }, ref) {
 
     function initAmbient() {
       ambientHearts.length = 0;
-      const count = prefersReduced ? 14 : Math.min(38, Math.max(20, Math.floor(width / 36)));
+      const maxCount = width < 640 ? 18 : 38;
+      const minCount = width < 640 ? 12 : 20;
+      const count = prefersReduced ? 12 : Math.min(maxCount, Math.max(minCount, Math.floor(width / 36)));
       for (let i = 0; i < count; i += 1) {
         ambientHearts.push(createAmbientHeart(true));
       }
     }
 
     function resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const isMobile = window.innerWidth < 640;
+      const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
       width = window.innerWidth;
       height = window.innerHeight;
       canvas.width = Math.floor(width * dpr);
@@ -136,6 +144,12 @@ const HeartsCanvas = forwardRef(function HeartsCanvas({ pointerRef }, ref) {
     }
 
     function render(time) {
+      // Pause canvas drawing when tab is hidden or covered by full-screen overlay
+      if (pausedRef.current || document.hidden) {
+        rafId = window.requestAnimationFrame(render);
+        return;
+      }
+
       ctx.clearRect(0, 0, width, height);
 
       const parX = -(pointerRef.current?.normX || 0) * 18;
@@ -205,12 +219,22 @@ const HeartsCanvas = forwardRef(function HeartsCanvas({ pointerRef }, ref) {
       rafId = window.requestAnimationFrame(render);
     }
 
+    let lastResizeW = window.innerWidth;
+    const onResize = () => {
+      // Ignore mobile browser URL-bar height-only bounce to avoid canvas flashes
+      if (Math.abs(window.innerWidth - lastResizeW) < 2 && window.innerWidth < 640) {
+        return;
+      }
+      lastResizeW = window.innerWidth;
+      resize();
+    };
+
     resize();
-    window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
     rafId = window.requestAnimationFrame(render);
 
     return () => {
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', onResize);
       window.cancelAnimationFrame(rafId);
     };
   }, [pointerRef]);
