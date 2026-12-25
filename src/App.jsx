@@ -44,6 +44,15 @@ export default function App() {
     setSublineTick((n) => n + 1);
   }, []);
 
+  // Ensure vertical scrolling is always unlocked on home & letter pages (Android safety guard)
+  useEffect(() => {
+    if (!showAsciiPage && !showGiftIntro) {
+      document.documentElement.style.overflowY = '';
+      document.body.style.overflow = '';
+      document.body.style.overflowY = '';
+    }
+  }, [showAsciiPage, showGiftIntro, isCelebrating]);
+
   // Update browser tab title when personalized
   useEffect(() => {
     document.title = giftData.to
@@ -193,7 +202,7 @@ export default function App() {
       window.setTimeout(() => canvasRef.current?.burst(w * 0.22, h * 0.34, 28, 1.15, true), 220);
       window.setTimeout(() => canvasRef.current?.burst(w * 0.78, h * 0.34, 28, 1.15, true), 380);
       window.setTimeout(() => canvasRef.current?.burst(w * 0.5, h * 0.25, 36, 1.25, true), 620);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo(0, 0);
     },
     [isCelebrating, soundEnabled]
   );
